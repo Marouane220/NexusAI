@@ -1,5 +1,8 @@
 LINT_PATHS = src tests
 
+install:
+	uv sync --locked
+
 run:
 	uv run nexusai
 
@@ -34,4 +37,4 @@ mypy:
 deptry:
 	uv run deptry src
 
-.PHONY: run unit-tests generate-openapi-doc run-phase-01 test-phase-01 uv-sync format lint ruff mypy deptry
+.PHONY: install run unit-tests generate-openapi-doc run-phase-01 test-phase-01 uv-sync format lint ruff mypy deptry
