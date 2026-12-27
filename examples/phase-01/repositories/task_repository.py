@@ -1,5 +1,7 @@
 from typing import Protocol
+
 from api.schemas import Task
+
 
 class TaskRepository(Protocol):
 

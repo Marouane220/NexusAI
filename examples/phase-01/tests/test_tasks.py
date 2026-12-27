@@ -1,8 +1,7 @@
 import pytest
-from fastapi.testclient import TestClient
-
 from api.dependencies import get_repository
 from api.schemas import Task
+from fastapi.testclient import TestClient
 from main import app
 from repositories.task_repository import InMemoryTaskRepository
 

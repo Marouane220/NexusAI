@@ -1,7 +1,6 @@
 from typing import Annotated
 
 from fastapi import Depends
-
 from repositories.task_repository import InMemoryTaskRepository, TaskRepository
 
 _repository = InMemoryTaskRepository()

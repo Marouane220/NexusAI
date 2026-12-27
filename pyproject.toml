@@ -13,6 +13,7 @@ dependencies = [
     "uvicorn>=0.57.0",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.4",
+    "starlette>=1.11.2",
 ]
 
 [project.scripts]
@@ -25,8 +26,14 @@ build-backend = "hatchling.build"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 
+[tool.mypy]
+plugins = ["pydantic.mypy"]
+
 [dependency-groups]
 dev = [
+    "deptry>=0.25.1",
     "httpx2>=2.18.1",
+    "mypy>=2.5.0",
     "pytest>=9.2.0",
+    "ruff>=0.17.8",
 ]
