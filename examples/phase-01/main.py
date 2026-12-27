@@ -3,11 +3,10 @@ import time
 from uuid import uuid4
 
 import uvicorn
-from fastapi import FastAPI, HTTPException, status
-from loguru import logger
-
 from api.dependencies import RepositoryDep
 from api.schemas import Task, TaskCreate
+from fastapi import FastAPI, HTTPException, status
+from loguru import logger
 
 app = FastAPI(title="Phase 1 warm-up: tasks")
 

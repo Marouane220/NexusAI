@@ -2,7 +2,7 @@ import uvicorn
 from fastapi import FastAPI
 from loguru import logger
 
-from nexusai.api import health
+from nexusai.api import chat, health
 from nexusai.api.errors import (
     ERROR_RESPONSES,
     document_problem_media_type,
@@ -16,6 +16,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(title=settings.app_name, responses=ERROR_RESPONSES)
     app.state.settings = settings
     app.include_router(health.router)
+    app.include_router(chat.router)
     logger.info(f"{settings.app_name} created for environment '{settings.environment}'")
     register_exception_handlers(app=app)
     document_problem_media_type(app)

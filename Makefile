@@ -1,12 +1,12 @@
-.PHONY: run test generate-api-doc run-phase-01 test-phase-01
+LINT_PATHS = src tests
 
 run:
 	uv run nexusai
 
-test:
+unit-tests:
 	uv run pytest -v
 
-generate-opena-api-doc:
+generate-openapi-doc:
 	uv run python -m nexusai.api.doc.generate_api_doc
 
 run-phase-01:
@@ -17,3 +17,21 @@ test-phase-01:
 
 uv-sync:
 	uv sync
+
+format:
+	uv run ruff check --fix $(LINT_PATHS)
+	uv run ruff format $(LINT_PATHS)
+
+lint: ruff mypy deptry
+
+ruff:
+	uv run ruff check $(LINT_PATHS)
+	uv run ruff format --check $(LINT_PATHS)
+
+mypy:
+	uv run mypy $(LINT_PATHS)
+
+deptry:
+	uv run deptry src
+
+.PHONY: run unit-tests generate-openapi-doc run-phase-01 test-phase-01 uv-sync format lint ruff mypy deptry
