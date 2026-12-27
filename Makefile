@@ -6,7 +6,7 @@ run:
 test:
 	uv run pytest -v
 
-generate-api-doc:
+generate-opena-api-doc:
 	uv run python -m nexusai.api.doc.generate_api_doc
 
 run-phase-01:
