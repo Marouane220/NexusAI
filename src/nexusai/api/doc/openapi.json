@@ -131,6 +131,11 @@
             },
             "type": "array",
             "title": "Citations"
+          },
+          "truncated": {
+            "type": "boolean",
+            "title": "Truncated",
+            "default": false
           }
         },
         "type": "object",

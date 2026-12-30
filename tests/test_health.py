@@ -7,8 +7,8 @@ from nexusai.main import create_app
 
 
 @pytest.fixture
-def client():
-    return TestClient(create_app(Settings(environment="test")))
+def client(app):
+    return TestClient(app)
 
 
 def test_liveness(client):
@@ -61,3 +61,45 @@ def test_invalid_environment_fails_at_startup(monkeypatch):
 
     with pytest.raises(ValidationError, match="environment"):
         create_app(Settings(_env_file=None))
+
+
+def test_missing_openai_key_fails_at_startup(monkeypatch):
+    monkeypatch.delenv("NEXUSAI_OPENAI_API_KEY")
+
+    with pytest.raises(ValidationError, match="openai_api_key"):
+        Settings(_env_file=None, environment="test")
+
+
+def test_openai_key_is_hidden_when_printed(monkeypatch):
+    monkeypatch.setenv("NEXUSAI_OPENAI_API_KEY", "sk-secret")
+
+    settings = Settings(_env_file=None, environment="test")
+
+    assert "sk-secret" not in repr(settings)
+    assert settings.openai_api_key.get_secret_value() == "sk-secret"
+
+
+def test_llm_defaults(monkeypatch):
+    monkeypatch.delenv("NEXUSAI_LLM_OPENAI_MODEL", raising=False)
+    monkeypatch.delenv("NEXUSAI_LLM_TIMEOUT_S", raising=False)
+
+    settings = Settings(_env_file=None, environment="test")
+
+    assert settings.llm_openai_model == "gpt-6-luna"
+    assert settings.llm_timeout_s == 30
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("LLM_TIMEOUT_S", "0"),
+        ("LLM_TIMEOUT_S", "-5"),
+        ("LLM_TIMEOUT_S", "fast"),
+        ("LLM_OPENAI_MODEL", ""),
+    ],
+)
+def test_invalid_llm_setting_rejected(monkeypatch, name, value):
+    monkeypatch.setenv(f"NEXUSAI_{name}", value)
+
+    with pytest.raises(ValidationError, match=name.lower()):
+        Settings(_env_file=None, environment="test")

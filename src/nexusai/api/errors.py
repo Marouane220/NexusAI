@@ -9,6 +9,17 @@ from loguru import logger
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from nexusai.llm.errors import (
+    LLMAuthError,
+    LLMBadContentError,
+    LLMError,
+    LLMInvalidResponseError,
+    LLMOutOfCreditError,
+    LLMRateLimitedError,
+    LLMTimeoutError,
+    LLMUnavailableError,
+)
+
 
 class FieldError(BaseModel):
     detail: str = Field(description="What is wrong with this value")
@@ -79,6 +90,57 @@ def problem_response(
         status_code=status,
         headers=headers,
         media_type="application/problem+json",
+    )
+
+
+OUR_PROBLEM = "The assistant is unavailable."
+
+LLM_ERROR_RESPONSES: dict[type[LLMError], tuple[int, str]] = {
+    LLMTimeoutError: (
+        504,
+        "The assistant took too long to answer. Please try again.",
+    ),
+    LLMRateLimitedError: (
+        503,
+        "The assistant is busy. Please try again in a moment.",
+    ),
+    LLMUnavailableError: (
+        503,
+        "The assistant is temporarily unavailable. Please try again in a few minutes.",
+    ),
+    LLMInvalidResponseError: (
+        502,
+        "The assistant couldn't produce a valid answer. Please try again.",
+    ),
+    LLMOutOfCreditError: (503, OUR_PROBLEM),
+    LLMAuthError: (500, OUR_PROBLEM),
+}
+
+
+async def llm_error_handler(request: Request, exc: LLMError) -> JSONResponse:
+    logger.opt(exception=exc).error(
+        f"{type(exc).__name__} on {request.method} {request.url.path}"
+    )
+    status, detail = LLM_ERROR_RESPONSES.get(type(exc), (500, OUR_PROBLEM))
+    return problem_response(
+        request=request,
+        type="/problems/assistant-unavailable",
+        status=status,
+        title="Assistant Unavailable",
+        detail=detail,
+    )
+
+
+async def content_rejected_handler(
+    request: Request, exc: LLMBadContentError
+) -> JSONResponse:
+    logger.warning(f"Content rejected on {request.method} {request.url.path}: {exc}")
+    return problem_response(
+        request=request,
+        type="/problems/content-rejected",
+        status=422,
+        title="Content Rejected",
+        detail="The assistant can't answer this message. Try rephrasing it.",
     )
 
 
@@ -181,4 +243,6 @@ def register_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(StarletteHTTPException, http_exception_handler)  # type: ignore[arg-type]
     app.add_exception_handler(NotFoundError, not_found_handler)  # type: ignore[arg-type]
     app.add_exception_handler(RequestValidationError, validation_error_handler)  # type: ignore[arg-type]
+    app.add_exception_handler(LLMBadContentError, content_rejected_handler)  # type: ignore[arg-type]
+    app.add_exception_handler(LLMError, llm_error_handler)  # type: ignore[arg-type]
     app.add_exception_handler(Exception, unhandled_exception_handler)
