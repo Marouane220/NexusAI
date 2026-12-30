@@ -1,3 +1,7 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+import openai
 import uvicorn
 from fastapi import FastAPI
 from loguru import logger
@@ -9,11 +13,27 @@ from nexusai.api.errors import (
     register_exception_handlers,
 )
 from nexusai.config import Settings
+from nexusai.llm.openai import OpenAIProvider
+from nexusai.services.chat import LLMChatService
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    settings: Settings = app.state.settings
+    async with openai.AsyncOpenAI(
+        api_key=settings.openai_api_key.get_secret_value(),
+        timeout=settings.llm_timeout_s,
+        max_retries=0,  # for now
+    ) as client:
+        app.state.chat_service = LLMChatService(
+            provider=OpenAIProvider(client=client), model=settings.llm_openai_model
+        )
+        yield
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings()
-    app = FastAPI(title=settings.app_name, responses=ERROR_RESPONSES)
+    app = FastAPI(title=settings.app_name, responses=ERROR_RESPONSES, lifespan=lifespan)
     app.state.settings = settings
     app.include_router(health.router)
     app.include_router(chat.router)

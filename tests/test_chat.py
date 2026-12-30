@@ -2,14 +2,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 from nexusai.api.dependencies import get_chat_service
-from nexusai.config import Settings
-from nexusai.main import create_app
-from nexusai.services.chat import ChatAnswer, Citation
+from nexusai.services.chat import ChatAnswer, Citation, LLMChatService
 
 
 class SpyChatService:
-    """Records the messages it receives and returns a known answer."""
-
     def __init__(self):
         self.messages = []
 
@@ -31,8 +27,7 @@ def spy():
 
 
 @pytest.fixture
-def client(spy):
-    app = create_app(Settings(environment="test"))
+def client(app, spy):
     app.dependency_overrides[get_chat_service] = lambda: spy
     return TestClient(app)
 
@@ -46,6 +41,7 @@ def test_returns_the_service_answer(client):
         "citations": [
             {"document_id": "POL-0042", "title": "Refund policy", "passage": "30 days"}
         ],
+        "truncated": False,
     }
 
 
@@ -78,10 +74,6 @@ def test_identity_in_the_body_is_rejected(client, spy):
     assert spy.messages == []
 
 
-def test_default_service_is_wired():
-    client = TestClient(create_app(Settings(environment="test")))
-
-    response = client.post("/v1/chat", json={"message": "hi"})
-
-    assert response.status_code == 200
-    assert response.json()["answer"]
+def test_real_service_is_wired(app):
+    with TestClient(app):
+        assert isinstance(app.state.chat_service, LLMChatService)

@@ -14,6 +14,7 @@ dependencies = [
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.4",
     "starlette>=1.11.2",
+    "openai>=3.76.1",
 ]
 
 [project.scripts]
@@ -28,6 +29,7 @@ testpaths = ["tests"]
 
 [tool.mypy]
 plugins = ["pydantic.mypy"]
+strict_equality = true
 
 [dependency-groups]
 dev = [

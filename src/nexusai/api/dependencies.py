@@ -1,14 +1,12 @@
 from typing import Annotated
 
-from fastapi import Depends
+from fastapi import Depends, Request
 
-from nexusai.services.chat import ChatService, FakeChatService
-
-_chat_answer = FakeChatService()
+from nexusai.services.chat import ChatService
 
 
-def get_chat_service() -> ChatService:
-    return _chat_answer
+def get_chat_service(request: Request) -> ChatService:
+    return request.app.state.chat_service
 
 
 ChatServiceDep = Annotated[ChatService, Depends(get_chat_service)]

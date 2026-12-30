@@ -3,9 +3,6 @@ from fastapi import APIRouter
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
 
-from nexusai.config import Settings
-from nexusai.main import create_app
-
 router = APIRouter(prefix="/test")
 
 
@@ -42,8 +39,7 @@ def crash():
 
 
 @pytest.fixture
-def client():
-    app = create_app(Settings(environment="test"))
+def client(app):
     app.include_router(router)
     return TestClient(app, raise_server_exceptions=False)
 
