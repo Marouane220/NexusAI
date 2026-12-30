@@ -43,6 +43,14 @@ class LLMChatService:
             max_output_tokens=MAX_OUTPUT_TOKENS,
         )
         response = await self._provider.generate(request)
+        logger.info(
+            f"LLM call: model={response.model}"
+            f" input_tokens={response.token_usage.input_tokens}"
+            f" output_tokens={response.token_usage.output_tokens}"
+            f" latency_ms={response.latency_ms:.0f}"
+            f" finish_reason={response.finish_reason}"
+            f" request_id={response.provider_request_id}"
+        )
 
         if response.finish_reason == "filtered":
             raise LLMBadContentError(f"{response.model} blocked the content")

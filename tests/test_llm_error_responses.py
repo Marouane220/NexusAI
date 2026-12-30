@@ -1,7 +1,6 @@
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from loguru import logger
 
 from nexusai.api.errors import LLM_ERROR_RESPONSES
 from nexusai.llm.errors import (
@@ -27,14 +26,6 @@ def get_response_when_raising(app: FastAPI, error: LLMError):
         raise error
 
     return TestClient(app, raise_server_exceptions=False).get("/test/llm")
-
-
-@pytest.fixture
-def logs():
-    messages = []
-    sink_id = logger.add(messages.append, format="{level} {message}")
-    yield messages
-    logger.remove(sink_id)
 
 
 @pytest.mark.parametrize(

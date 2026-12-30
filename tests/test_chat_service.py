@@ -19,10 +19,10 @@ def make_response(
     return LLMResponse(
         text=text,
         model="fake-model",
-        token_usage=TokenUsage(input_tokens=1, output_tokens=1),
+        token_usage=TokenUsage(input_tokens=10, output_tokens=5),
         finish_reason=finish_reason,
-        latency_ms=1,
-        provider_request_id=None,
+        latency_ms=1234.5678,
+        provider_request_id="req_abc",
     )
 
 
@@ -78,3 +78,30 @@ def test_provider_error_goes_up_unchanged() -> None:
         ask(error)
 
     assert caught.value is error
+
+
+def test_model_call_is_logged_without_its_content(logs: list[str]) -> None:
+    ask(make_response("30 days"))
+
+    [line] = [log for log in logs if "LLM call" in log]
+    assert line.strip() == (
+        "INFO LLM call: model=fake-model input_tokens=10 output_tokens=5"
+        " latency_ms=1235 finish_reason=completed request_id=req_abc"
+    )
+    everything = "".join(logs)
+    assert "refund policy" not in everything
+    assert "30 days" not in everything
+
+
+@pytest.mark.parametrize(
+    ("text", "finish_reason"), [("30 days", "filtered"), ("", "completed")]
+)
+def test_rejected_answer_is_logged_too(
+    logs: list[str], text: str, finish_reason: FinishReason
+) -> None:
+    with pytest.raises(LLMError):
+        ask(make_response(text, finish_reason=finish_reason))
+
+    [line] = [log for log in logs if "LLM call" in log]
+    assert f"finish_reason={finish_reason}" in line
+    assert "output_tokens=5" in line

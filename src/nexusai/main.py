@@ -1,3 +1,4 @@
+import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -17,6 +18,11 @@ from nexusai.llm.openai import OpenAIProvider
 from nexusai.services.chat import LLMChatService
 
 
+def configure_logging(settings: Settings) -> None:
+    logger.remove()
+    logger.add(sys.stderr, diagnose=settings.environment == "local")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings: Settings = app.state.settings
@@ -33,6 +39,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings()
+    configure_logging(settings=settings)
     app = FastAPI(title=settings.app_name, responses=ERROR_RESPONSES, lifespan=lifespan)
     app.state.settings = settings
     app.include_router(health.router)
