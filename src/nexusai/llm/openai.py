@@ -1,7 +1,13 @@
 import time
+from typing import cast
 
 import openai
-from openai.types.responses import Response
+from openai.types.responses import (
+    FunctionToolParam,
+    Response,
+    ResponseInputItemParam,
+    ResponseReasoningItemParam,
+)
 
 from nexusai.llm.errors import (
     LLMAuthError,
@@ -12,7 +18,17 @@ from nexusai.llm.errors import (
     LLMTimeoutError,
     LLMUnavailableError,
 )
-from nexusai.llm.provider import FinishReason, LLMRequest, LLMResponse, TokenUsage
+from nexusai.llm.provider import (
+    ConversationItem,
+    FinishReason,
+    LLMRequest,
+    LLMResponse,
+    Message,
+    Reasoning,
+    TokenUsage,
+    ToolCall,
+    ToolDefinition,
+)
 
 OUT_OF_CREDIT_CODES = {
     "credit_balance_exhausted",
@@ -51,10 +67,16 @@ def has_refusal(response: Response) -> bool:
     return False
 
 
+def has_tool_call(response: Response) -> bool:
+    return any(item.type == "function_call" for item in response.output)
+
+
 def to_finish_reason(response: Response) -> FinishReason:
     if has_refusal(response):
         return "filtered"
     if response.status == "completed":
+        if has_tool_call(response):
+            return "tool_calls"
         return "completed"
 
     details = response.incomplete_details
@@ -69,6 +91,53 @@ def to_finish_reason(response: Response) -> FinishReason:
     )
 
 
+def to_openai_tool(tool: ToolDefinition) -> FunctionToolParam:
+    return {
+        "type": "function",
+        "name": tool.name,
+        "parameters": tool.parameters,
+        "description": tool.description,
+        "strict": True,
+    }
+
+
+def to_openai_item(item: ConversationItem) -> ResponseInputItemParam:
+    if isinstance(item, Message):
+        return {"role": item.role, "content": item.content}
+
+    elif isinstance(item, ToolCall):
+        return {
+            "type": "function_call",
+            "call_id": item.call_id,
+            "name": item.name,
+            "arguments": item.arguments,
+        }
+    elif isinstance(item, Reasoning):
+        return cast(ResponseReasoningItemParam, item.data)
+    return {
+        "type": "function_call_output",
+        "call_id": item.call_id,
+        "output": item.output,
+    }
+
+
+def to_our_items(response: Response) -> list[ConversationItem]:
+    items: list[ConversationItem] = []
+    for item in response.output:
+        if item.type == "reasoning":
+            data = item.model_dump(mode="json", exclude_unset=True)
+            items.append(Reasoning(data=data))
+        elif item.type == "function_call":
+            items.append(
+                ToolCall(call_id=item.call_id, name=item.name, arguments=item.arguments)
+            )
+        elif item.type == "message":
+            text = "".join(p.text for p in item.content if p.type == "output_text")
+            if text:
+                items.append(Message(role="assistant", content=text))
+    return items
+
+
 class OpenAIProvider:
     def __init__(self, client: openai.AsyncOpenAI) -> None:
         self._client = client
@@ -78,11 +147,11 @@ class OpenAIProvider:
         try:
             response = await self._client.responses.create(
                 instructions=request.instructions,
-                input=[
-                    {"role": m.role, "content": m.content} for m in request.messages
-                ],
+                input=[to_openai_item(item) for item in request.messages],
                 model=request.model,
                 max_output_tokens=request.max_output_tokens,
+                tools=[to_openai_tool(tool) for tool in request.tools],
+                store=False,
             )
         except openai.APIError as error:
             raise to_llm_error(error) from error
@@ -101,4 +170,5 @@ class OpenAIProvider:
             finish_reason=finish_reason,
             latency_ms=latency_ms,
             provider_request_id=response._request_id,
+            items=to_our_items(response),
         )

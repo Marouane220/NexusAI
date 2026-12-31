@@ -17,9 +17,20 @@ from nexusai.llm.errors import (
     LLMUnavailableError,
 )
 from nexusai.llm.openai import OUT_OF_CREDIT_CODES, OpenAIProvider, to_llm_error
-from nexusai.llm.provider import LLMRequest, LLMResponse, Message, TokenUsage
+from nexusai.llm.provider import (
+    ConversationItem,
+    LLMRequest,
+    LLMResponse,
+    Message,
+    TokenUsage,
+    ToolCall,
+    ToolDefinition,
+    ToolResult,
+)
 
 REQUEST = httpx2.Request("POST", "https://api.openai.com/v1/responses")
+
+QUESTION = Message(role="user", content="What is our refund policy?")
 
 TEXT = {"type": "output_text", "text": "30 days", "annotations": []}
 REFUSAL = {"type": "refusal", "refusal": "I can't help with that."}
@@ -85,6 +96,17 @@ def make_message(*content: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def make_tool_call(call_id: str, query: str) -> dict[str, Any]:
+    return {
+        "id": f"fc_{call_id}",
+        "type": "function_call",
+        "call_id": call_id,
+        "name": "search_policies",
+        "arguments": json.dumps({"query": query}),
+        "status": "completed",
+    }
+
+
 def make_body(*output: dict[str, Any], **changes: Any) -> dict[str, Any]:
     body = {
         "id": "resp_1",
@@ -114,14 +136,19 @@ class FakeNetwork:
         )
 
 
-def generate(network: FakeNetwork) -> LLMResponse:
+def generate(
+    network: FakeNetwork,
+    *messages: ConversationItem,
+    tools: list[ToolDefinition] | None = None,
+) -> LLMResponse:
     http_client = httpx2.AsyncClient(transport=httpx2.MockTransport(network))
     client = openai.AsyncOpenAI(api_key="test", max_retries=0, http_client=http_client)
     request = LLMRequest(
         instructions="Be brief.",
-        messages=[Message(role="user", content="What is our refund policy?")],
+        messages=list(messages) or [QUESTION],
         model="gpt-6-luna",
         max_output_tokens=100,
+        tools=tools or [],
     )
     return asyncio.run(OpenAIProvider(client).generate(request))
 
@@ -153,7 +180,113 @@ def test_request_sent_to_openai() -> None:
         "input": [{"role": "user", "content": "What is our refund policy?"}],
         "model": "gpt-6-luna",
         "max_output_tokens": 100,
+        "tools": [],
+        "store": False,
     }
+
+
+def test_tool_call_and_result_sent_to_openai() -> None:
+    network = FakeNetwork(make_body(make_message(TEXT)))
+    arguments = '{"query": "refund"}'
+
+    generate(
+        network,
+        QUESTION,
+        ToolCall(call_id="call_1", name="search_policies", arguments=arguments),
+        ToolResult(call_id="call_1", output="Refunds within 30 days"),
+    )
+
+    [request] = network.requests
+    assert json.loads(request.content)["input"] == [
+        {"role": "user", "content": "What is our refund policy?"},
+        {
+            "type": "function_call",
+            "call_id": "call_1",
+            "name": "search_policies",
+            "arguments": arguments,
+        },
+        {
+            "type": "function_call_output",
+            "call_id": "call_1",
+            "output": "Refunds within 30 days",
+        },
+    ]
+
+
+def test_tools_sent_to_openai() -> None:
+    network = FakeNetwork(make_body(make_message(TEXT)))
+    parameters = {"type": "object", "properties": {}, "additionalProperties": False}
+    tool = ToolDefinition(
+        name="search_policies",
+        description="Search the company policies.",
+        parameters=parameters,
+    )
+
+    generate(network, tools=[tool])
+
+    [request] = network.requests
+    assert json.loads(request.content)["tools"] == [
+        {
+            "type": "function",
+            "name": "search_policies",
+            "description": "Search the company policies.",
+            "parameters": parameters,
+            "strict": True,
+        }
+    ]
+
+
+def test_all_tool_calls_are_returned() -> None:
+    body = make_body(
+        REASONING, make_tool_call("call_1", "refund"), make_tool_call("call_2", "taxi")
+    )
+
+    response = generate(FakeNetwork(body))
+
+    assert response.finish_reason == "tool_calls"
+    assert response.text == ""
+    assert response.tool_calls == [
+        ToolCall(
+            call_id="call_1", name="search_policies", arguments='{"query": "refund"}'
+        ),
+        ToolCall(
+            call_id="call_2", name="search_policies", arguments='{"query": "taxi"}'
+        ),
+    ]
+
+
+def test_model_output_is_sent_back_in_the_same_order() -> None:
+    notes_1 = REASONING | {"id": "rs_1", "encrypted_content": "gAAA1"}
+    notes_2 = REASONING | {"id": "rs_2", "encrypted_content": "gAAA2"}
+    first_answer = make_body(
+        notes_1,
+        make_message(TEXT),
+        make_tool_call("call_1", "refund"),
+        notes_2,
+        make_tool_call("call_2", "taxi"),
+    )
+    response = generate(FakeNetwork(first_answer))
+    network = FakeNetwork(make_body(make_message(TEXT)))
+
+    generate(network, QUESTION, *response.items)
+
+    [request] = network.requests
+    sent = json.loads(request.content)["input"]
+    assert sent[1] == notes_1
+    assert sent[2] == {"role": "assistant", "content": "30 days"}
+    assert sent[3]["call_id"] == "call_1"
+    assert sent[4] == notes_2
+    assert sent[5]["call_id"] == "call_2"
+
+
+def test_cut_off_tool_call_is_not_ready_to_run() -> None:
+    body = make_body(
+        make_tool_call("call_1", "refund"),
+        status="incomplete",
+        incomplete_details={"reason": "max_output_tokens"},
+    )
+
+    assert generate(FakeNetwork(body)).finish_reason == "cut_off"
 
 
 def test_refusal_is_filtered() -> None:
